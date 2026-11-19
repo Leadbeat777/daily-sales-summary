@@ -1,6 +1,11 @@
+import io
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
-from sales_summary import compute_metrics
+from sales_summary import compute_metrics, main
 
 
 def row(day, item, qty, price, stock, restock):
@@ -55,6 +60,45 @@ class ComputeMetricsTests(unittest.TestCase):
         rows = [row("2026-11-19", "Tea", 1, 210, 10, 10)]
         m = compute_metrics(rows, "2026-11-19")
         self.assertEqual(len(m["restock"]), 1)
+
+
+class MainLoggingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.output_dir = Path(self.temp_dir.name)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_dry_run_logs_success_and_processed_rows(self):
+        csv_path = Path(__file__).with_name("sales.csv")
+        with patch("sales_summary.SCRIPT_DIR", self.output_dir):
+            with redirect_stdout(io.StringIO()):
+                result = main([
+                    "--csv", str(csv_path),
+                    "--env", str(self.output_dir / "missing.env"),
+                    "--date", "2026-11-19",
+                    "--dry-run",
+                ])
+
+        self.assertEqual(result, 0)
+        lines = (self.output_dir / "run_log.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertRegex(lines[0], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4}")
+        self.assertIn("status=success", lines[0])
+        self.assertIn("rows_processed=13", lines[0])
+
+    def test_failed_run_logs_error_and_processed_rows(self):
+        missing_csv = self.output_dir / "missing.csv"
+        with patch("sales_summary.SCRIPT_DIR", self.output_dir):
+            with redirect_stderr(io.StringIO()):
+                result = main(["--csv", str(missing_csv), "--dry-run"])
+
+        self.assertEqual(result, 1)
+        lines = (self.output_dir / "run_log.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("status=error", lines[0])
+        self.assertIn("rows_processed=0", lines[0])
 
 
 if __name__ == "__main__":

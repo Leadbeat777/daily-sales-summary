@@ -11,7 +11,7 @@ import smtplib
 import ssl
 import sys
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -167,39 +167,57 @@ def send_email(subject, text_body, html_body, sender, password, recipient):
         server.send_message(msg)
 
 
+def log_run(status, rows_processed):
+    timestamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+    log_path = SCRIPT_DIR / "run_log.txt"
+    with open(log_path, "a", encoding="utf-8") as log_file:
+        log_file.write(
+            f"{timestamp} | status={status} | rows_processed={rows_processed}\n"
+        )
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Send a daily sales summary email.")
-    parser.add_argument("--csv", default=str(SCRIPT_DIR / "sales.csv"), help="Path to the sales CSV")
-    parser.add_argument("--env", default=str(SCRIPT_DIR / ".env"), help="Path to the .env file")
-    parser.add_argument("--date", default=date.today().isoformat(), help="Day to summarise (YYYY-MM-DD)")
-    parser.add_argument("--dry-run", action="store_true", help="Write the HTML to a file instead of sending")
-    args = parser.parse_args(argv)
+    status = "error"
+    rows_processed = 0
+    try:
+        parser = argparse.ArgumentParser(description="Send a daily sales summary email.")
+        parser.add_argument("--csv", default=str(SCRIPT_DIR / "sales.csv"), help="Path to the sales CSV")
+        parser.add_argument("--env", default=str(SCRIPT_DIR / ".env"), help="Path to the .env file")
+        parser.add_argument("--date", default=date.today().isoformat(), help="Day to summarise (YYYY-MM-DD)")
+        parser.add_argument("--dry-run", action="store_true", help="Write the HTML to a file instead of sending")
+        args = parser.parse_args(argv)
 
-    load_env(args.env)
+        load_env(args.env)
 
-    rows = load_sales(args.csv)
-    metrics = compute_metrics(rows, args.date)
-    html_body = render_html(metrics)
-    text_body = render_text(metrics)
-    subject = f"Daily Sales Summary - {args.date}"
+        rows = load_sales(args.csv)
+        rows_processed = len(rows)
+        metrics = compute_metrics(rows, args.date)
+        html_body = render_html(metrics)
+        text_body = render_text(metrics)
+        subject = f"Daily Sales Summary - {args.date}"
 
-    if args.dry_run:
-        out = SCRIPT_DIR / f"summary_{args.date}.html"
-        out.write_text(html_body, encoding="utf-8")
-        print(text_body)
-        print(f"\nHTML written to {out}")
+        if args.dry_run:
+            out = SCRIPT_DIR / f"summary_{args.date}.html"
+            out.write_text(html_body, encoding="utf-8")
+            print(text_body)
+            print(f"\nHTML written to {out}")
+        else:
+            sender = os.environ.get("GMAIL_ADDRESS")
+            password = os.environ.get("GMAIL_APP_PASSWORD")
+            recipient = os.environ.get("SALES_RECIPIENT") or sender
+            if not sender or not password:
+                raise ValueError("Set GMAIL_ADDRESS and GMAIL_APP_PASSWORD in .env")
+
+            send_email(subject, text_body, html_body, sender, password, recipient)
+            print(f"Sent '{subject}' to {recipient}")
+
+        status = "success"
         return 0
-
-    sender = os.environ.get("GMAIL_ADDRESS")
-    password = os.environ.get("GMAIL_APP_PASSWORD")
-    recipient = os.environ.get("SALES_RECIPIENT") or sender
-    if not sender or not password:
-        print("Set GMAIL_ADDRESS and GMAIL_APP_PASSWORD in .env", file=sys.stderr)
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
         return 1
-
-    send_email(subject, text_body, html_body, sender, password, recipient)
-    print(f"Sent '{subject}' to {recipient}")
-    return 0
+    finally:
+        log_run(status, rows_processed)
 
 
 if __name__ == "__main__":
