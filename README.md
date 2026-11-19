@@ -9,6 +9,8 @@ A small Python script that reads a shop's sales CSV and emails the owner a summa
 
 It uses only the Python standard library, so there is nothing to install. Email goes through Gmail SMTP with an app password.
 
+**About:** Daily 6pm email summary for a shop: revenue, transactions, top seller and restock alerts from a sales CSV (Python, Gmail SMTP). Topics: `python`, `gmail`, `smtp`, `sales-report`, `small-business`.
+
 ## Files
 
 | File | Purpose |
