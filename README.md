@@ -65,15 +65,17 @@ python sales_summary.py --csv "D:\shop\sales.csv"
 
 ## Scheduling for 6pm (Windows)
 
-Run this once in PowerShell from the project folder. It registers a daily task at 18:00 using the Python that is currently on your PATH:
+Run this once in PowerShell from the project folder. It registers a daily task at 18:00 using the Python interpreter that ran the setup command:
 
 ```powershell
-$py = (Get-Command python).Source
-$script = Join-Path (Get-Location) "sales_summary.py"
-schtasks /Create /TN "DailySalesSummary" /TR "`"$py`" `"$script`"" /SC DAILY /ST 18:00 /F
+$py = (python -c "import sys; print(sys.executable)").Trim()
+$script = (Resolve-Path .\sales_summary.py).Path
+$action = New-ScheduledTaskAction -Execute $py -Argument ('"' + $script + '"') -WorkingDirectory (Get-Location).Path
+$trigger = New-ScheduledTaskTrigger -Daily -At '6:00PM'
+Register-ScheduledTask -TaskName "DailySalesSummary" -Action $action -Trigger $trigger -Description "Send the daily sales summary email at 6pm." -Force
 ```
 
-To run it immediately as a check: `schtasks /Run /TN "DailySalesSummary"`. To remove it: `schtasks /Delete /TN "DailySalesSummary" /F`.
+To run it immediately (this sends another email): `Start-ScheduledTask -TaskName "DailySalesSummary"`. To remove it: `Unregister-ScheduledTask -TaskName "DailySalesSummary" -Confirm:$false`.
 
 The task runs only when the machine is on at 18:00. If the shop PC is switched off in the evening, the summary will not send that day.
 
